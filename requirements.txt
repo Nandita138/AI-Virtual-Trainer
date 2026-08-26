@@ -1,0 +1,7 @@
+FastAPI
+uvicorn
+mediapipe
+opencv-python
+numpy
+python-multipart
+pydantic

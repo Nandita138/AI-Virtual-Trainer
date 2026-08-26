@@ -1,0 +1,1 @@
+# This file marks the persistence directory as a Python package.
