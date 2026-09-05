@@ -1,7 +1,7 @@
-FastAPI
-uvicorn
-mediapipe
-opencv-python
-numpy
-python-multipart
-pydantic
+FastAPI>=0.75.0
+uvicorn>=0.17.0
+mediapipe==1.0.1
+opencv-python>=4.5.3
+numpy>=1.21.2
+python-multipart>=0.0.5
+pydantic>=1.8.2

@@ -1,0 +1,1098 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rep Counter & Real-Time Pose Tracker</title>
+    <!-- MediaPipe dependencies for client-side live pose detection -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        body {
+            background-color: #090d16;
+            color: #e2e8f0;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+        }
+
+        .dashboard-container {
+            display: grid;
+            grid-template-columns: 340px 1fr;
+            gap: 24px;
+            max-width: 1280px;
+            width: 100%;
+        }
+
+        /* Glassmorphic Panel Base */
+        .panel-card {
+            background: #111827;
+            border: 1px solid #1f293d;
+            border-radius: 20px;
+            padding: 24px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+        }
+
+        /* Sidebar Styling */
+        .sidebar {
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+        }
+
+        .sidebar-title {
+            font-size: 1.35rem;
+            font-weight: 700;
+            color: #ffffff;
+            letter-spacing: -0.5px;
+            margin-bottom: 4px;
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .form-group label {
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: #94a3b8;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .form-select, .form-input {
+            background: #1a233a;
+            border: 1px solid #2d3b59;
+            color: #f8fafc;
+            padding: 10px 14px;
+            border-radius: 10px;
+            font-size: 0.95rem;
+            font-weight: 500;
+            outline: none;
+            transition: all 0.2s ease;
+        }
+
+        .form-select:focus, .form-input:focus {
+            border-color: #00d2ff;
+            box-shadow: 0 0 0 3px rgba(0, 210, 255, 0.2);
+        }
+
+        /* Action Buttons */
+        .button-group {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-top: 6px;
+        }
+
+        .btn {
+            border: none;
+            padding: 12px 16px;
+            border-radius: 10px;
+            font-weight: 700;
+            font-size: 0.9rem;
+            cursor: pointer;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            text-align: center;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #00b4db 0%, #0083b0 100%);
+            color: #ffffff;
+            box-shadow: 0 4px 15px rgba(0, 180, 219, 0.35);
+        }
+
+        .btn-primary:hover:not(:disabled) {
+            transform: translateY(-1px);
+            box-shadow: 0 6px 20px rgba(0, 180, 219, 0.5);
+        }
+
+        .btn-secondary {
+            background: #1e293b;
+            color: #94a3b8;
+            border: 1px solid #334155;
+        }
+
+        .btn-secondary:hover:not(:disabled) {
+            background: #334155;
+            color: #ffffff;
+        }
+
+        .btn:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+            transform: none !important;
+            box-shadow: none !important;
+        }
+
+        /* Metric Cards Grid inside Sidebar */
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+            margin-top: 10px;
+        }
+
+        .metric-box {
+            background: #182238;
+            border-radius: 12px;
+            padding: 12px;
+            border: 1px solid #23314f;
+        }
+
+        .metric-box.full-width {
+            grid-column: span 2;
+        }
+
+        .metric-label {
+            font-size: 0.72rem;
+            font-weight: 700;
+            color: #64748b;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            margin-bottom: 4px;
+        }
+
+        .metric-value {
+            font-size: 1.5rem;
+            font-weight: 800;
+            color: #00f3ff;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .metric-value.valid {
+            color: #10b981;
+        }
+
+        .metric-value.invalid {
+            color: #ef4444;
+        }
+
+        .phase-badge {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            background: #334155;
+            color: #cbd5e1;
+        }
+
+        .phase-badge.idle { background: #1e293b; color: #94a3b8; }
+        .phase-badge.calibrating { background: rgba(245, 158, 11, 0.2); color: #f59e0b; border: 1px solid #f59e0b; }
+        .phase-badge.in_session { background: rgba(16, 185, 129, 0.2); color: #10b981; border: 1px solid #10b981; }
+        .phase-badge.stopped { background: rgba(239, 68, 68, 0.2); color: #ef4444; border: 1px solid #ef4444; }
+
+        /* Main Video & Overlay Section */
+        .main-content {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .video-wrapper {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 16 / 9;
+            background: #050811;
+            border-radius: 20px;
+            overflow: hidden;
+            border: 1px solid #1f293d;
+            box-shadow: inset 0 0 30px rgba(0,0,0,0.8);
+        }
+
+        video#webcam {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+        }
+
+        canvas#outputCanvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            pointer-events: none;
+            transform: scaleX(-1);
+        }
+
+        .guidance-banner {
+            position: absolute;
+            top: 16px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(15, 23, 42, 0.85);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(0, 243, 255, 0.4);
+            color: #ffffff;
+            padding: 10px 24px;
+            border-radius: 30px;
+            font-size: 0.95rem;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            z-index: 10;
+            box-shadow: 0 8px 25px rgba(0,0,0,0.5);
+            transition: all 0.3s ease;
+        }
+
+        .guidance-pulse {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #00f3ff;
+            box-shadow: 0 0 10px #00f3ff;
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 0.4; transform: scale(0.9); }
+            50% { opacity: 1; transform: scale(1.3); }
+            100% { opacity: 0.4; transform: scale(0.9); }
+        }
+
+        .exercise-active-tag {
+            position: absolute;
+            top: 16px;
+            left: 16px;
+            background: rgba(0, 180, 219, 0.25);
+            border: 1px solid #00b4db;
+            backdrop-filter: blur(8px);
+            padding: 6px 14px;
+            border-radius: 20px;
+            font-size: 0.82rem;
+            font-weight: 800;
+            color: #00f3ff;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            z-index: 10;
+        }
+
+        .visibility-badge {
+            position: absolute;
+            bottom: 16px;
+            left: 16px;
+            background: rgba(11, 15, 25, 0.85);
+            backdrop-filter: blur(8px);
+            border: 1px solid #1e293b;
+            padding: 8px 16px;
+            border-radius: 12px;
+            font-size: 0.82rem;
+            font-weight: 700;
+            color: #94a3b8;
+            letter-spacing: 0.5px;
+            z-index: 10;
+        }
+
+        .visibility-badge span {
+            color: #00f3ff;
+            font-size: 0.95rem;
+        }
+
+        .calibration-progress-container {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 6px;
+            background: rgba(255, 255, 255, 0.1);
+            z-index: 12;
+        }
+
+        .calibration-progress-bar {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, #00f3ff 0%, #10b981 100%);
+            box-shadow: 0 0 12px #00f3ff;
+            transition: width 0.1s linear;
+        }
+
+        .feedback-panel {
+            background: #111827;
+            border: 1px solid #1f293d;
+            border-radius: 20px;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .feedback-title {
+            font-size: 1rem;
+            font-weight: 700;
+            color: #94a3b8;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .feedback-list {
+            max-height: 180px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            padding-right: 4px;
+        }
+
+        .feedback-list::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .feedback-list::-webkit-scrollbar-thumb {
+            background: #27354e;
+            border-radius: 4px;
+        }
+
+        .feedback-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            background: #162035;
+            padding: 10px 14px;
+            border-radius: 10px;
+            border-left: 4px solid #3b82f6;
+            font-size: 0.88rem;
+        }
+
+        .feedback-item.valid {
+            border-left-color: #10b981;
+            background: rgba(16, 185, 129, 0.08);
+        }
+
+        .feedback-item.invalid {
+            border-left-color: #ef4444;
+            background: rgba(239, 68, 68, 0.08);
+        }
+
+        .rep-timestamp {
+            font-family: monospace;
+            color: #64748b;
+            font-size: 0.8rem;
+            font-weight: 600;
+        }
+
+        .rep-tag {
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 0.75rem;
+        }
+
+        .rep-tag.valid { background: rgba(16, 185, 129, 0.2); color: #10b981; }
+        .rep-tag.invalid { background: rgba(239, 68, 68, 0.2); color: #ef4444; }
+
+        .rep-msg {
+            color: #e2e8f0;
+            flex: 1;
+        }
+    </style>
+</head>
+<body>
+
+<div class="dashboard-container">
+    <!-- Left Sidebar: Session Setup -->
+    <div class="panel-card sidebar">
+        <h2 class="sidebar-title">Session Setup</h2>
+
+        <div class="form-group">
+            <label for="exerciseSelect">Select Exercise</label>
+            <select id="exerciseSelect" class="form-select">
+                <option value="squat" selected>Squat</option>
+                <option value="pushup">Push-up</option>
+                <option value="jumping_jack">Jumping Jack</option>
+                <option value="plank">Plank (Timed Hold)</option>
+            </select>
+        </div>
+
+        <div class="form-group">
+            <label for="cameraView">Camera View</label>
+            <select id="cameraView" class="form-select">
+                <option value="front" selected>Front View</option>
+                <option value="side">Side View</option>
+                <option value="45deg">45° Diagonal</option>
+            </select>
+        </div>
+
+        <div class="form-group">
+            <label for="fitnessLevel">Fitness Level</label>
+            <select id="fitnessLevel" class="form-select">
+                <option value="beginner">Beginner</option>
+                <option value="intermediate" selected>Intermediate</option>
+                <option value="advanced">Advanced</option>
+            </select>
+        </div>
+
+        <div class="form-group">
+            <label for="userHeight">Height (cm)</label>
+            <input type="number" id="userHeight" class="form-input" value="175" min="100" max="230">
+        </div>
+
+        <div class="form-group">
+            <label for="userWeight">Weight (kg)</label>
+            <input type="number" id="userWeight" class="form-input" value="75" min="30" max="200">
+        </div>
+
+        <div class="button-group">
+            <button id="startBtn" class="btn btn-primary">Start Session</button>
+            <button id="endBtn" class="btn btn-secondary" disabled>End Session</button>
+        </div>
+
+        <div class="metrics-grid">
+            <div class="metric-box full-width">
+                <div class="metric-label">Session Phase</div>
+                <div id="phaseBadge" class="phase-badge idle">IDLE</div>
+            </div>
+
+            <div class="metric-box">
+                <div class="metric-label">Valid Reps</div>
+                <div id="validRepsCount" class="metric-value valid">0</div>
+            </div>
+
+            <div class="metric-box">
+                <div class="metric-label">Invalid Reps</div>
+                <div id="invalidRepsCount" class="metric-value invalid">0</div>
+            </div>
+
+            <div class="metric-box full-width">
+                <div class="metric-label">Total Reps</div>
+                <div id="totalRepsCount" class="metric-value">0</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Content Area: Video Canvas & Feedback Log -->
+    <div class="main-content">
+        <div class="video-wrapper">
+            <video id="webcam" autoplay playsinline muted></video>
+            <canvas id="outputCanvas"></canvas>
+
+            <div id="exerciseActiveTag" class="exercise-active-tag">
+                ACTIVE: SQUAT
+            </div>
+
+            <div id="guidanceBanner" class="guidance-banner">
+                <div class="guidance-pulse"></div>
+                <span id="guidanceText">Step in front of camera</span>
+            </div>
+
+            <div class="visibility-badge">
+                LANDMARK VISIBILITY: <span id="landmarkVisibility">0/8</span>
+            </div>
+
+            <div class="calibration-progress-container">
+                <div id="calibrationProgressBar" class="calibration-progress-bar"></div>
+            </div>
+        </div>
+
+        <div class="feedback-panel">
+            <div class="feedback-title">
+                <span>Rep Breakdown & Form Feedback</span>
+                <span id="sessionTimer" style="color: #00f3ff; font-family: monospace;">00:00</span>
+            </div>
+            <div id="feedbackList" class="feedback-list">
+                <div style="color: #64748b; font-size: 0.85rem; padding: 8px 0; text-align: center;">
+                    Select your exercise, click Start Session, and assume the starting posture.
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // DOM Elements
+    const webcam = document.getElementById('webcam');
+    const outputCanvas = document.getElementById('outputCanvas');
+    const ctx = outputCanvas.getContext('2d');
+
+    const exerciseSelect = document.getElementById('exerciseSelect');
+    const exerciseActiveTag = document.getElementById('exerciseActiveTag');
+    const startBtn = document.getElementById('startBtn');
+    const endBtn = document.getElementById('endBtn');
+
+    const phaseBadge = document.getElementById('phaseBadge');
+    const validRepsCount = document.getElementById('validRepsCount');
+    const invalidRepsCount = document.getElementById('invalidRepsCount');
+    const totalRepsCount = document.getElementById('totalRepsCount');
+
+    const guidanceBanner = document.getElementById('guidanceBanner');
+    const guidanceText = document.getElementById('guidanceText');
+    const landmarkVisibility = document.getElementById('landmarkVisibility');
+    const calibrationProgressBar = document.getElementById('calibrationProgressBar');
+    const feedbackList = document.getElementById('feedbackList');
+    const sessionTimer = document.getElementById('sessionTimer');
+
+    // State Variables
+    let currentPhase = 'idle'; // 'idle', 'calibrating', 'in_session', 'stopped'
+    let validReps = 0;
+    let invalidReps = 0;
+    let totalReps = 0;
+    let sessionStartTime = null;
+    let timerInterval = null;
+
+    // Calibration hold state
+    let calibrationHoldStartTime = null;
+    const CALIBRATION_REQUIRED_HOLD_MS = 1500;
+
+    // Rep Lifecycle Engine Variables
+    let repState = 'idle'; // 'idle', 'attempt', 'bottom', 'middle'
+    let sawBottom = false;
+    let repStartTime = 0;
+    let lastRepCompletionTime = 0;
+    const RESTART_COOLDOWN_MS = 280;
+
+    // Baseline Metrics
+    let squatBaselineGap = null; // Standing knee-hip vertical gap
+    let pushupTopAngle = 155;
+    let topStabilityFrames = 0;
+
+    let currentRepMetrics = {
+        minAngle: 180,
+        peakDepthRatio: 1.0,
+        legSpreadPeak: 0,
+        armRaisePeak: 0,
+        minBodyLineAngle: 180,
+        maxDesyncFrames: 0
+    };
+
+    const EXERCISE_NAMES = {
+        squat: "Squat",
+        pushup: "Push-up",
+        jumping_jack: "Jumping Jack",
+        plank: "Plank"
+    };
+
+    const STARTING_POSE_GUIDANCE = {
+        squat: "Stand upright facing camera to set baseline",
+        pushup: "Get into top plank position (arms extended)",
+        jumping_jack: "Stand with feet together & arms down",
+        plank: "Get into side plank position (straight line)"
+    };
+
+    // MediaPipe Pose Connections
+    const POSE_CONNECTIONS = [
+        [11, 12], [11, 13], [13, 15], [12, 14], [14, 16],
+        [11, 23], [12, 24], [23, 24],
+        [23, 25], [25, 27], [24, 26], [26, 28]
+    ];
+
+    const KEY_8_LANDMARKS = [11, 12, 23, 24, 25, 26, 27, 28];
+
+    // Initialize MediaPipe Pose
+    const pose = new Pose({
+        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+    });
+
+    pose.setOptions({
+        modelComplexity: 1,
+        smoothLandmarks: true,
+        enableSegmentation: false,
+        minDetectionConfidence: 0.5,
+        minTrackingConfidence: 0.5
+    });
+
+    pose.onResults(onPoseResults);
+
+    const camera = new Camera(webcam, {
+        onFrame: async () => {
+            await pose.send({ image: webcam });
+        },
+        width: 1280,
+        height: 720
+    });
+
+    camera.start();
+
+    webcam.addEventListener('loadedmetadata', () => {
+        outputCanvas.width = webcam.videoWidth || 1280;
+        outputCanvas.height = webcam.videoHeight || 720;
+    });
+
+    exerciseSelect.addEventListener('change', () => {
+        const selected = exerciseSelect.value;
+        exerciseActiveTag.textContent = `ACTIVE: ${EXERCISE_NAMES[selected].toUpperCase()}`;
+        resetRepState();
+    });
+
+    function resetRepState() {
+        repState = 'idle';
+        sawBottom = false;
+        topStabilityFrames = 0;
+        squatBaselineGap = null;
+        currentRepMetrics = {
+            minAngle: 180,
+            peakDepthRatio: 1.0,
+            legSpreadPeak: 0,
+            armRaisePeak: 0,
+            minBodyLineAngle: 180,
+            maxDesyncFrames: 0
+        };
+    }
+
+    // -------------------------------------------------------------
+    // Main Pose Results Handler
+    // -------------------------------------------------------------
+    function onPoseResults(results) {
+        ctx.clearRect(0, 0, outputCanvas.width, outputCanvas.height);
+
+        if (!results.poseLandmarks) {
+            landmarkVisibility.textContent = "0/8";
+            if (currentPhase === 'idle') {
+                guidanceText.textContent = "Step in front of camera";
+            }
+            return;
+        }
+
+        const landmarks = results.poseLandmarks;
+
+        let visibleCount = 0;
+        KEY_8_LANDMARKS.forEach(idx => {
+            if (landmarks[idx] && landmarks[idx].visibility > 0.5) {
+                visibleCount++;
+            }
+        });
+        landmarkVisibility.textContent = `${visibleCount}/8`;
+
+        drawTexturedSkeleton(landmarks);
+
+        if (currentPhase === 'calibrating') {
+            processCalibrationPhase(landmarks, visibleCount);
+        } else if (currentPhase === 'in_session') {
+            if (visibleCount < 5) {
+                currentPhase = 'calibrating';
+                calibrationHoldStartTime = null;
+                calibrationProgressBar.style.width = '0%';
+                updatePhaseBadge('calibrating', 'CALIBRATING');
+                guidanceText.textContent = "Lost full body view (too close). Step back to recalibrate";
+            } else {
+                processRepAnalysis(landmarks);
+            }
+        } else if (currentPhase === 'idle') {
+            guidanceText.textContent = `Click Start Session to begin ${EXERCISE_NAMES[exerciseSelect.value]}`;
+        }
+    }
+
+    // Draw glowing cyan textured skeleton
+    function drawTexturedSkeleton(landmarks) {
+        const w = outputCanvas.width;
+        const h = outputCanvas.height;
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 243, 255, 0.9)';
+        ctx.shadowBlur = 12;
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = '#00f3ff';
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        POSE_CONNECTIONS.forEach(([startIdx, endIdx]) => {
+            const start = landmarks[startIdx];
+            const end = landmarks[endIdx];
+
+            if (start && end && start.visibility > 0.4 && end.visibility > 0.4) {
+                ctx.beginPath();
+                ctx.moveTo(start.x * w, start.y * h);
+                ctx.lineTo(end.x * w, end.y * h);
+                ctx.stroke();
+            }
+        });
+
+        const keyJoints = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
+        keyJoints.forEach(idx => {
+            const lm = landmarks[idx];
+            if (lm && lm.visibility > 0.4) {
+                const x = lm.x * w;
+                const y = lm.y * h;
+
+                ctx.beginPath();
+                ctx.arc(x, y, 7, 0, 2 * Math.PI);
+                ctx.fillStyle = '#00f3ff';
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.arc(x, y, 3, 0, 2 * Math.PI);
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+            }
+        });
+
+        ctx.restore();
+    }
+
+    // -------------------------------------------------------------
+    // Exercise-Specific Smart Calibration
+    // -------------------------------------------------------------
+    function processCalibrationPhase(landmarks, visibleCount) {
+        const exercise = exerciseSelect.value;
+        const targetGuidance = STARTING_POSE_GUIDANCE[exercise] || "Assume exercise starting position";
+        
+        if (visibleCount < 6) {
+            calibrationHoldStartTime = null;
+            calibrationProgressBar.style.width = '0%';
+            guidanceText.textContent = "Step back so full body is visible in camera";
+            return;
+        }
+
+        const isPoseValid = checkStartingPose(exercise, landmarks);
+
+        if (isPoseValid) {
+            if (!calibrationHoldStartTime) {
+                calibrationHoldStartTime = Date.now();
+            }
+
+            const elapsed = Date.now() - calibrationHoldStartTime;
+            const progressPct = Math.min(100, Math.floor((elapsed / CALIBRATION_REQUIRED_HOLD_MS) * 100));
+            
+            calibrationProgressBar.style.width = `${progressPct}%`;
+            guidanceText.textContent = `Hold pose... ${progressPct}%`;
+
+            if (elapsed >= CALIBRATION_REQUIRED_HOLD_MS) {
+                currentPhase = 'in_session';
+                updatePhaseBadge('in_session', 'IN SESSION');
+                guidanceText.textContent = `GO! Perform ${EXERCISE_NAMES[exercise]} reps now`;
+                calibrationProgressBar.style.width = '0%';
+                
+                if (!sessionStartTime) {
+                    sessionStartTime = Date.now();
+                }
+                
+                // Set standing baseline gap for Squat
+                const kneeY = (landmarks[25].y + landmarks[26].y) / 2;
+                const hipY = (landmarks[23].y + landmarks[24].y) / 2;
+                squatBaselineGap = Math.abs(kneeY - hipY) + 1e-5;
+
+                resetRepState();
+                startTimer();
+                
+                if (totalReps === 0 && feedbackList.children.length === 1 && feedbackList.children[0].textContent.includes('Select your exercise')) {
+                    feedbackList.innerHTML = '';
+                }
+            }
+        } else {
+            calibrationHoldStartTime = null;
+            calibrationProgressBar.style.width = '0%';
+            guidanceText.textContent = targetGuidance;
+        }
+    }
+
+    function checkStartingPose(exercise, landmarks) {
+        const torsoHeight = Math.abs((landmarks[11].y + landmarks[12].y)/2 - (landmarks[23].y + landmarks[24].y)/2) + 1e-5;
+        const hipWidth = Math.hypot(landmarks[23].x - landmarks[24].x, landmarks[23].y - landmarks[24].y) + 1e-5;
+        const ankleSpread = Math.hypot(landmarks[27].x - landmarks[28].x, landmarks[27].y - landmarks[28].y);
+
+        const legSpreadRatio = ankleSpread / hipWidth;
+        const armRaiseRatio = ((landmarks[11].y + landmarks[12].y)/2 - (landmarks[15].y + landmarks[16].y)/2) / torsoHeight;
+
+        if (exercise === 'squat') {
+            const kneeAngleLeft = calculateAngle(landmarks[23], landmarks[25], landmarks[27]);
+            const kneeAngleRight = calculateAngle(landmarks[24], landmarks[26], landmarks[28]);
+            return kneeAngleLeft > 150 && kneeAngleRight > 150;
+        } else if (exercise === 'jumping_jack') {
+            return legSpreadRatio < 1.25 && armRaiseRatio < 0.15;
+        } else if (exercise === 'pushup') {
+            const elbowLeft = calculateAngle(landmarks[11], landmarks[13], landmarks[15]);
+            const elbowRight = calculateAngle(landmarks[12], landmarks[14], landmarks[16]);
+            return elbowLeft > 140 && elbowRight > 140;
+        } else if (exercise === 'plank') {
+            const bodyLine = (calculateAngle(landmarks[11], landmarks[23], landmarks[27]) + calculateAngle(landmarks[12], landmarks[24], landmarks[28])) / 2;
+            return bodyLine >= 105;
+        }
+        return true;
+    }
+
+    // -------------------------------------------------------------
+    // EXERCISE LIFECYCLE ENGINES (EXACT USER SPECIFICATIONS)
+    // -------------------------------------------------------------
+    function processRepAnalysis(landmarks) {
+        const exercise = exerciseSelect.value;
+        const now = Date.now();
+
+        // 1. SQUAT ENGINE (Vertical Gap knee.y - hip.y)
+        if (exercise === 'squat') {
+            const kneeY = (landmarks[25].y + landmarks[26].y) / 2;
+            const hipY = (landmarks[23].y + landmarks[24].y) / 2;
+            const currentGap = Math.abs(kneeY - hipY);
+
+            // Establish standing baseline dynamically if needed
+            if (!squatBaselineGap || currentGap > squatBaselineGap) {
+                const kneeAngle = (calculateAngle(landmarks[23], landmarks[25], landmarks[27]) + calculateAngle(landmarks[24], landmarks[26], landmarks[28])) / 2;
+                if (kneeAngle > 155) {
+                    squatBaselineGap = currentGap;
+                }
+            }
+
+            const baseline = squatBaselineGap || (currentGap / 0.85);
+            const gapRatio = currentGap / baseline; // 1.0 = standing, lower = deeper squat
+
+            if (repState === 'idle') {
+                // 1. Start — When gap drops below 84% of baseline -> starts attempt
+                if (gapRatio < 0.84 && (now - lastRepCompletionTime > RESTART_COOLDOWN_MS)) {
+                    repState = 'attempt';
+                    sawBottom = false;
+                    repStartTime = now;
+                    currentRepMetrics.peakDepthRatio = gapRatio;
+                }
+            } else if (repState === 'attempt') {
+                currentRepMetrics.peakDepthRatio = Math.min(currentRepMetrics.peakDepthRatio, gapRatio);
+
+                // 2. Bottom — When gap drops below 70% of baseline -> flags sawBottom
+                if (gapRatio <= 0.70) {
+                    sawBottom = true;
+                }
+
+                // 3. Complete — When gap returns above 82% of baseline after reaching bottom
+                if (gapRatio >= 0.82) {
+                    if (sawBottom) {
+                        recordRep(true, `Valid Squat! Bottom depth reached (${Math.round(currentRepMetrics.peakDepthRatio * 100)}% gap)`);
+                    } else {
+                        // 4. Invalid — Dipped below 84% but never hit 70% bottom depth
+                        recordRep(false, `Did not reach bottom depth (dipped to ${Math.round(currentRepMetrics.peakDepthRatio * 100)}%, req <= 70%)`);
+                    }
+
+                    lastRepCompletionTime = now;
+                    repState = 'idle';
+                    sawBottom = false;
+                }
+            }
+        }
+
+        // 2. PUSH-UP ENGINE (One-side elbow angle & body line)
+        else if (exercise === 'pushup') {
+            // Select more visible side for elbow angle
+            const leftVis = (landmarks[11].visibility + landmarks[13].visibility + landmarks[15].visibility) / 3;
+            const rightVis = (landmarks[12].visibility + landmarks[14].visibility + landmarks[16].visibility) / 3;
+            
+            const elbowAngle = leftVis >= rightVis 
+                ? calculateAngle(landmarks[11], landmarks[13], landmarks[15])
+                : calculateAngle(landmarks[12], landmarks[14], landmarks[16]);
+
+            const bodyLineAngle = (calculateAngle(landmarks[11], landmarks[23], landmarks[27]) + calculateAngle(landmarks[12], landmarks[24], landmarks[28])) / 2;
+
+            if (repState === 'idle') {
+                // Top stability requirement: 3 frames at top position (elbow > 150°)
+                if (elbowAngle >= 150) {
+                    topStabilityFrames++;
+                } else {
+                    topStabilityFrames = 0;
+                }
+
+                // 1. Start — Elbow angle drops 3° below topAngle (155° -> 152°) after top stability
+                if (topStabilityFrames >= 2 && elbowAngle <= 152 && (now - lastRepCompletionTime > RESTART_COOLDOWN_MS)) {
+                    repState = 'attempt';
+                    sawBottom = false;
+                    repStartTime = now;
+                    currentRepMetrics.minAngle = elbowAngle;
+                    currentRepMetrics.minBodyLineAngle = bodyLineAngle;
+                }
+            } else if (repState === 'attempt') {
+                currentRepMetrics.minAngle = Math.min(currentRepMetrics.minAngle, elbowAngle);
+                currentRepMetrics.minBodyLineAngle = Math.min(currentRepMetrics.minBodyLineAngle, bodyLineAngle);
+
+                // 2. Bottom — Elbow angle <= minBottomElbowAngle (105°) -> flags sawBottom
+                if (elbowAngle <= 105) {
+                    sawBottom = true;
+                }
+
+                // 3. Complete — Angle returns above completion threshold (152°)
+                if (elbowAngle >= 152) {
+                    if (currentRepMetrics.minBodyLineAngle < 150) {
+                        recordRep(false, `Invalid: Body line bent (${Math.round(currentRepMetrics.minBodyLineAngle)}°, req >= 150°)`);
+                    } else if (sawBottom) {
+                        recordRep(true, `Full Push-up! Bottom elbow angle ${Math.round(currentRepMetrics.minAngle)}°`);
+                    } else {
+                        recordRep(false, `Did not reach bottom depth (elbow angle ${Math.round(currentRepMetrics.minAngle)}°, req <= 105°)`);
+                    }
+
+                    lastRepCompletionTime = now;
+                    repState = 'idle';
+                    sawBottom = false;
+                    topStabilityFrames = 0;
+                }
+            }
+        }
+
+        // 3. JUMPING JACK ENGINE (Normalized Proportions & Asymmetry)
+        else if (exercise === 'jumping_jack') {
+            const torsoHeight = Math.abs((landmarks[11].y + landmarks[12].y)/2 - (landmarks[23].y + landmarks[24].y)/2) + 1e-5;
+            const hipWidth = Math.hypot(landmarks[23].x - landmarks[24].x, landmarks[23].y - landmarks[24].y) + 1e-5;
+            const ankleSpread = Math.hypot(landmarks[27].x - landmarks[28].x, landmarks[27].y - landmarks[28].y);
+
+            const legSpreadRatio = ankleSpread / hipWidth;
+            const armRaiseRatio = ((landmarks[11].y + landmarks[12].y)/2 - (landmarks[15].y + landmarks[16].y)/2) / torsoHeight;
+
+            // Asymmetry calculation
+            const leftOut = Math.abs(landmarks[27].x - landmarks[23].x);
+            const rightOut = Math.abs(landmarks[28].x - landmarks[24].x);
+            const maxOut = Math.max(leftOut, rightOut) + 1e-5;
+            const asymmetryRatio = Math.abs(leftOut - rightOut) / maxOut;
+
+            if (repState === 'idle') {
+                // 1. Middle (trigger) — legSpread >= 1.45 AND armRaise >= 0.30
+                if (legSpreadRatio >= 1.45 && armRaiseRatio >= 0.30 && (now - lastRepCompletionTime > RESTART_COOLDOWN_MS)) {
+                    repState = 'middle';
+                    repStartTime = now;
+                    currentRepMetrics.legSpreadPeak = legSpreadRatio;
+                    currentRepMetrics.armRaisePeak = armRaiseRatio;
+                    currentRepMetrics.maxDesyncFrames = (asymmetryRatio > 0.40) ? 1 : 0;
+                }
+            } else if (repState === 'middle') {
+                currentRepMetrics.legSpreadPeak = Math.max(currentRepMetrics.legSpreadPeak, legSpreadRatio);
+                currentRepMetrics.armRaisePeak = Math.max(currentRepMetrics.armRaisePeak, armRaiseRatio);
+
+                if (asymmetryRatio > 0.40) {
+                    currentRepMetrics.maxDesyncFrames++;
+                }
+
+                // 2. Return & 3. Complete — Waits for return to start position (legs together, arms down)
+                if (legSpreadRatio < 1.25 && armRaiseRatio < 0.15) {
+                    const repDurationSec = (now - repStartTime) / 1000.0;
+
+                    if (repDurationSec > 1.5) {
+                        recordRep(false, `Rep too slow (${repDurationSec.toFixed(1)}s, max 1.5s)`);
+                    } else if (currentRepMetrics.maxDesyncFrames >= 5) {
+                        recordRep(false, "Desync detected (asymmetrical leg movement)");
+                    } else {
+                        recordRep(true, `Valid Jumping Jack! Peak leg spread ${currentRepMetrics.legSpreadPeak.toFixed(1)}x hip width`);
+                    }
+
+                    lastRepCompletionTime = now;
+                    repState = 'idle';
+                }
+            }
+        }
+
+        // 4. PLANK TIMED HOLD ENGINE
+        else if (exercise === 'plank') {
+            const bodyLineAngle = (calculateAngle(landmarks[11], landmarks[23], landmarks[27]) + calculateAngle(landmarks[12], landmarks[24], landmarks[28])) / 2;
+
+            if (bodyLineAngle >= 105) {
+                if (repState === 'idle') {
+                    repState = 'holding';
+                    repStartTime = now;
+                } else if (repState === 'holding') {
+                    const holdSeconds = Math.floor((now - repStartTime) / 1000);
+                    guidanceText.textContent = `PLANK HOLD: ${holdSeconds}s (Keep body straight)`;
+
+                    if (holdSeconds > 0 && holdSeconds % 5 === 0 && (now - lastRepCompletionTime > 4000)) {
+                        recordRep(true, `Maintained clean plank hold for ${holdSeconds} seconds!`);
+                        lastRepCompletionTime = now;
+                    }
+                }
+            } else {
+                if (repState === 'holding') {
+                    const totalHoldSec = Math.floor((now - repStartTime) / 1000);
+                    if (totalHoldSec < 5) {
+                        recordRep(false, `Plank form broken! Body line dropped (${Math.round(bodyLineAngle)}°, req >= 105°)`);
+                    }
+                    repState = 'idle';
+                    guidanceText.textContent = "Body line sagged! Straighten your hips to resume plank";
+                }
+            }
+        }
+    }
+
+    // Angle calculation helper
+    function calculateAngle(p1, p2, p3) {
+        if (!p1 || !p2 || !p3) return 180;
+        const radians = Math.atan2(p3.y - p2.y, p3.x - p2.x) - Math.atan2(p1.y - p2.y, p1.x - p2.x);
+        let angle = Math.abs((radians * 180.0) / Math.PI);
+        if (angle > 180.0) angle = 360.0 - angle;
+        return angle;
+    }
+
+    // Record Completed Rep & Update UI
+    function recordRep(isValid, feedbackMsg) {
+        totalReps++;
+        totalRepsCount.textContent = totalReps;
+
+        if (isValid) {
+            validReps++;
+            validRepsCount.textContent = validReps;
+        } else {
+            invalidReps++;
+            invalidRepsCount.textContent = invalidReps;
+        }
+
+        const formattedTime = sessionTimer.textContent;
+        const logItem = document.createElement('div');
+        logItem.className = `feedback-item ${isValid ? 'valid' : 'invalid'}`;
+        logItem.innerHTML = `
+            <span class="rep-timestamp">[${formattedTime}]</span>
+            <span class="rep-tag ${isValid ? 'valid' : 'invalid'}">REP #${totalReps} ${isValid ? 'VALID' : 'INVALID'}</span>
+            <span class="rep-msg">${feedbackMsg}</span>
+        `;
+
+        feedbackList.prepend(logItem);
+    }
+
+    // Event Listeners
+    startBtn.addEventListener('click', () => {
+        currentPhase = 'calibrating';
+        validReps = 0;
+        invalidReps = 0;
+        totalReps = 0;
+        sessionStartTime = null;
+        validRepsCount.textContent = '0';
+        invalidRepsCount.textContent = '0';
+        totalRepsCount.textContent = '0';
+
+        calibrationHoldStartTime = null;
+        updatePhaseBadge('calibrating', 'CALIBRATING');
+
+        startBtn.disabled = true;
+        endBtn.disabled = false;
+        exerciseSelect.disabled = true;
+    });
+
+    endBtn.addEventListener('click', () => {
+        currentPhase = 'stopped';
+        updatePhaseBadge('stopped', 'STOPPED');
+        guidanceText.textContent = `Session ended. Completed ${validReps} valid / ${totalReps} total reps.`;
+
+        stopTimer();
+        startBtn.disabled = false;
+        endBtn.disabled = true;
+        exerciseSelect.disabled = false;
+    });
+
+    function updatePhaseBadge(phaseClass, labelText) {
+        phaseBadge.className = `phase-badge ${phaseClass}`;
+        phaseBadge.textContent = labelText;
+    }
+
+    function startTimer() {
+        stopTimer();
+        timerInterval = setInterval(() => {
+            if (!sessionStartTime) return;
+            const elapsedSeconds = Math.floor((Date.now() - sessionStartTime) / 1000);
+            const mins = String(Math.floor(elapsedSeconds / 60)).padStart(2, '0');
+            const secs = String(elapsedSeconds % 60).padStart(2, '0');
+            sessionTimer.textContent = `${mins}:${secs}`;
+        }, 1000);
+    }
+
+    function stopTimer() {
+        if (timerInterval) clearInterval(timerInterval);
+    }
+</script>
+</body>
+</html>
